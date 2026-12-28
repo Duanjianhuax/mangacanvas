@@ -23,7 +23,7 @@ function Palette() {
 
   return (
     <div className="mc-palette">
-      {NODE_TYPES.map((type) => {
+      {NODE_TYPES.filter((type) => type !== 'group').map((type) => {
         const spec = NODE_SPECS[type];
         return (
           <button
@@ -110,6 +110,10 @@ function Versions() {
 }
 
 function Header({ panelOpen, onTogglePanel }: { panelOpen: boolean; onTogglePanel: () => void }) {
+  const run = useCanvas((s) => s.run);
+  const runBusy = useCanvas((s) => s.runBusy);
+  const startRun = useCanvas((s) => s.startRun);
+  const selectedIds = useCanvas((s) => s.nodes.filter((n) => n.selected && n.type !== 'group').map((n) => n.id));
   const title = useCanvas((s) => s.title);
   const revision = useCanvas((s) => s.revision);
   const dirty = useCanvas((s) => s.dirty);
@@ -134,6 +138,23 @@ function Header({ panelOpen, onTogglePanel }: { panelOpen: boolean; onTogglePane
       </div>
 
       <div className="mc-actions">
+        <button
+          className="mc-btn mc-btn--primary"
+          disabled={runBusy || run?.status === 'running'}
+          onClick={() => void startRun(selectedIds.length ? selectedIds : undefined)}
+          title={selectedIds.length ? '只运行选中的节点（按拓扑序）' : '按拓扑序运行整张画布'}
+        >
+          {run?.status === 'running' ? '运行中…' : selectedIds.length ? `运行所选 ${selectedIds.length}` : '运行画布'}
+        </button>
+        {run ? (
+          <span className={`mc-run mc-run--${run.status}`}>
+            {run.status === 'running'
+              ? '● 运行中'
+              : run.status === 'failed'
+                ? `✕ ${run.failed}/${run.total} 失败`
+                : `✓ ${run.total} 节点完成`}
+          </span>
+        ) : null}
         <button className="mc-btn" onClick={undo} disabled={!history} title="⌘/Ctrl + Z">
           撤销 <kbd>{history}</kbd>
         </button>

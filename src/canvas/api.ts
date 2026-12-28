@@ -1,4 +1,4 @@
-import type { CanvasDoc } from '../../shared/types';
+import type { CanvasDoc, RunInfo } from '../../shared/types';
 
 export interface SaveResponse {
   ok: boolean;
@@ -59,4 +59,23 @@ export async function restoreVersion(seq: number): Promise<CanvasDoc> {
   return json<CanvasDoc>(
     await fetch(`${BASE}/canvas/versions/${seq}/restore`, { method: 'POST' }),
   );
+}
+
+/** Kicks off a run. `nodeIds` undefined = whole canvas in topological order. */
+export async function startCanvasRun(nodeIds?: string[]): Promise<RunInfo> {
+  const res = await fetch(`${BASE}/canvas/run`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(nodeIds ? { nodeIds } : {}),
+  });
+  return json<RunInfo>(res);
+}
+
+export async function retryNode(runId: string, nodeId: string): Promise<void> {
+  const res = await fetch(`${BASE}/runs/${runId}/retry/${nodeId}`, { method: 'POST' });
+  if (!res.ok) throw new Error(await res.text());
+}
+
+export function runEventsUrl(runId: string): string {
+  return `${BASE}/runs/${runId}/events`;
 }

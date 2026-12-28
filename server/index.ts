@@ -5,6 +5,15 @@ import { dirname, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { getCanvas, listVersions, restoreVersion, saveCanvas } from './db.ts';
 import {
+  eventsSince,
+  getRun,
+  latestRunForCanvas,
+  retryNode,
+  runSummary,
+  startRun,
+  subscribe,
+} from './runner.ts';
+import {
   ERROR_CODES,
   NODE_SPECS,
   validateConnection,
@@ -28,6 +37,8 @@ app.get('/api/health', (_req, res) => {
   res.json({ status: 'UP', canvasId: CANVAS_ID, nodeTypes: Object.keys(NODE_SPECS).length });
 });
 
+/* ------------------------------- execution -------------------------------- */
+
 app.get('/api/node-specs', (_req, res) => {
   res.json(Object.values(NODE_SPECS));
 });
@@ -36,6 +47,74 @@ app.get('/api/canvas', (_req, res) => {
   const doc = getCanvas(CANVAS_ID);
   if (!doc) return fail(res, 404, { code: ERROR_CODES.notFound, message: '画布不存在' });
   res.json(doc);
+});
+
+app.post('/api/canvas/run', (req, res) => {
+  const doc = getCanvas(CANVAS_ID);
+  if (!doc) return fail(res, 404, { code: ERROR_CODES.notFound, message: '画布不存在' });
+
+  const only = Array.isArray(req.body?.nodeIds) ? (req.body.nodeIds as string[]) : undefined;
+  if (only && only.some((id) => !doc.nodes.some((n) => n.id === id))) {
+    return fail(res, 400, { code: ERROR_CODES.unknownNode, message: 'nodeIds 含不存在的节点' });
+  }
+
+  try {
+    const run = startRun(doc, only);
+    res.status(202).json(run);
+  } catch (error) {
+    fail(res, 400, { code: ERROR_CODES.cycleDetected, message: (error as Error).message });
+  }
+});
+
+app.get('/api/runs/latest', (_req, res) => {
+  const run = latestRunForCanvas(CANVAS_ID);
+  res.json(run ? { ...run, tasks: runSummary(run.id) } : null);
+});
+
+app.get('/api/runs/:id', (req, res) => {
+  const run = getRun(req.params.id);
+  if (!run) return fail(res, 404, { code: ERROR_CODES.notFound, message: '运行不存在' });
+  res.json({ ...run, tasks: runSummary(run.id) });
+});
+
+app.post('/api/runs/:id/retry/:nodeId', (req, res) => {
+  const doc = getCanvas(CANVAS_ID);
+  if (!doc) return fail(res, 404, { code: ERROR_CODES.notFound, message: '画布不存在' });
+  if (!getRun(req.params.id)) return fail(res, 404, { code: ERROR_CODES.notFound, message: '运行不存在' });
+  const ok = retryNode(req.params.id, req.params.nodeId, doc);
+  if (!ok) return fail(res, 404, { code: ERROR_CODES.unknownNode, message: '节点不存在' });
+  res.status(202).json({ ok: true });
+});
+
+/** SSE: replay from Last-Event-ID, then stream live events. */
+app.get('/api/runs/:id/events', (req, res) => {
+  const runId = req.params.id;
+  if (!getRun(runId)) return fail(res, 404, { code: ERROR_CODES.notFound, message: '运行不存在' });
+
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  res.write(': connected\n\n');
+
+  const lastId = Number(req.headers['last-event-id'] ?? req.query.lastEventId ?? 0) || 0;
+  for (const event of eventsSince(runId, lastId)) {
+    res.write(`id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event.data)}\n\n`);
+  }
+
+  const unsubscribe = subscribe(runId, (event) => {
+    res.write(`id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event.data)}\n\n`);
+  });
+
+  const heartbeat = setInterval(() => res.write(': ping\n\n'), 15000);
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    unsubscribe();
+    res.end();
+  });
 });
 
 function isNodeArray(value: unknown): value is CanvasNode[] {

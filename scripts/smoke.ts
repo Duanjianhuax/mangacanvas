@@ -68,8 +68,66 @@ async function main(): Promise<void> {
   const versions = await fetch(`${BASE}/canvas/versions`).then((r) => r.json() as Promise<unknown[]>);
   check('versions recorded', Array.isArray(versions) && versions.length > 0, `${versions.length} snapshots`);
 
+  // ---- run pipeline + SSE ----
+  const started = await fetch(`${BASE}/canvas/run`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  const runBody = (await started.json()) as { id?: string; status?: string; nodeIds?: string[] };
+  check('run accepted', started.status === 202 && Boolean(runBody.id), runBody.id ?? '');
+
+  const runId = runBody.id;
+  if (!runId) {
+    console.log(`\n${passed} passed, ${failed} failed`);
+    process.exitCode = 1;
+    return;
+  }
+
+  const detail = await waitForRun(runId);
+  check('run finished', detail.status === 'succeeded', detail.status);
+  const tasks = detail.tasks ?? [];
+  check('every node produced an output', tasks.length > 0 && tasks.every((t) => t.state === 'succeeded'), `${tasks.length} tasks`);
+
+  const replay = await fetch(`${BASE}/runs/${runId}/events`, { headers: { Accept: 'text/event-stream' } });
+  const text = await readStream(replay, 12);
+  check('SSE stream replays events', /^event: run\.started/m.test(text) && /event: node\.succeeded/.test(text));
+  check('SSE frames carry ids', /^id: \d+/m.test(text));
+
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed > 0) process.exitCode = 1;
+}
+
+async function waitForRun(id: string, timeoutMs = 20000): Promise<RunDetail> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const detail = await fetch(`${BASE}/runs/${id}`).then((r) => r.json() as Promise<RunDetail>);
+    if (detail.status === 'succeeded' || detail.status === 'failed') return detail;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  return { status: 'timeout' };
+}
+
+/** Read the SSE body until it stops streaming or the budget runs out. */
+async function readStream(response: Response, maxFrames: number): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return '';
+  const decoder = new TextDecoder();
+  let text = '';
+  let frames = 0;
+  while (frames < maxFrames) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    text += decoder.decode(value, { stream: true });
+    frames = (text.match(/\n\n/g) ?? []).length;
+  }
+  await reader.cancel();
+  return text;
+}
+
+interface RunDetail {
+  status: string;
+  tasks?: Array<{ state: string }>;
 }
 
 main().catch((error) => {

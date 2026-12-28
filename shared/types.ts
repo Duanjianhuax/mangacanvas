@@ -12,7 +12,8 @@ export type NodeType =
   | 'image-gen'
   | 'video-gen'
   | 'tts'
-  | 'output';
+  | 'output'
+  | 'group';
 
 export type ParamType = 'text' | 'textarea' | 'number' | 'select';
 
@@ -37,7 +38,7 @@ export interface ParamDef {
 export interface NodeSpec {
   type: NodeType;
   label: string;
-  category: 'input' | 'model' | 'transform' | 'sink';
+  category: 'input' | 'model' | 'transform' | 'sink' | 'container';
   accent: string;
   inputs: PortDef[];
   outputs: PortDef[];
@@ -168,6 +169,15 @@ export const NODE_SPECS: Record<NodeType, NodeSpec> = {
         ],
       },
     ],
+  },
+  group: {
+    type: 'group',
+    label: '分组',
+    category: 'container',
+    accent: '#64748b',
+    inputs: [],
+    outputs: [],
+    params: [{ key: 'label', label: '名称', type: 'text', default: '分组' }],
   },
   output: {
     type: 'output',
@@ -366,3 +376,44 @@ export function missingRequiredPorts(node: CanvasNode, edges: CanvasEdge[]): Por
   );
   return spec.inputs.filter((p) => p.required && !wired.has(p.id));
 }
+
+/* -------------------------------- runs ----------------------------------- */
+
+export type RunStatus = 'running' | 'succeeded' | 'failed' | 'canceled';
+
+export interface RunInfo {
+  id: string;
+  canvasId: string;
+  status: RunStatus;
+  nodeIds: string[];
+  createdAt: string;
+  finishedAt?: string;
+}
+
+export type RunEventType =
+  | 'run.started'
+  | 'node.queued'
+  | 'node.progress'
+  | 'node.succeeded'
+  | 'node.failed'
+  | 'run.finished';
+
+export interface RunEventPayload {
+  runId: string;
+  nodeIds?: string[];
+  nodeId?: string;
+  taskId?: string;
+  progress?: number;
+  assetId?: string;
+  previewUrl?: string;
+  text?: string;
+  reason?: string;
+  retryable?: boolean;
+  code?: string;
+  status?: RunStatus;
+  total?: number;
+  failed?: number;
+  retry?: boolean;
+}
+
+export const NODE_FALLBACK_SIZE = { width: 236, height: 92 };

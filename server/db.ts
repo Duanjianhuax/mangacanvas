@@ -53,10 +53,10 @@ function node(id: string, type: NodeType, x: number, y: number, params: Record<s
 
 function seed(): void {
   const nodes: CanvasNode[] = [
-    node('n_text', 'text', 40, 160, {}),
-    node('n_llm', 'llm', 360, 120, {}),
-    node('n_img', 'image-gen', 700, 120, {}),
-    node('n_out', 'output', 1020, 160, {}),
+    node('n_text', 'text', 40, 60, {}),
+    node('n_llm', 'llm', 350, 60, {}),
+    node('n_img', 'image-gen', 40, 330, {}),
+    node('n_out', 'output', 350, 330, {}),
   ];
   const edges: CanvasEdge[] = [
     { id: 'e1', source: 'n_text', sourceHandle: 'out:out', target: 'n_llm', targetHandle: 'in:prompt' },

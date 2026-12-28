@@ -16,8 +16,11 @@ import {
   type CanvasNode,
   type CanvasNodeData,
   type NodeType,
+  type RunEventPayload,
+  type RunEventType,
+  type RunStatus,
 } from '../../shared/types';
-import { fetchCanvas, saveCanvas, type SaveResponse } from './api';
+import { fetchCanvas, retryNode, runEventsUrl, saveCanvas, startCanvasRun, type SaveResponse } from './api';
 
 export type FlowNode = Node<CanvasNodeData, NodeType>;
 
@@ -39,6 +42,13 @@ export interface CanvasState {
   saveMessage: string;
   toast: { id: number; text: string; kind: 'info' | 'error' } | null;
 
+  run: { id: string; status: RunStatus; total: number; failed: number } | null;
+  runBusy: boolean;
+  startRun: (nodeIds?: string[]) => Promise<void>;
+  applyRunEvent: (type: RunEventType, payload: RunEventPayload) => void;
+  retryOne: (nodeId: string) => Promise<void>;
+  stopWatching: () => void;
+
   history: Snapshot[];
   future: Snapshot[];
   lastKey: string | null;
@@ -54,6 +64,7 @@ export interface CanvasState {
   connect: (connection: Connection) => void;
   updateParam: (nodeId: string, key: string, value: string | number) => void;
   renameNode: (nodeId: string, label: string) => void;
+  setNodeSize: (nodeId: string, width: number, height: number) => void;
   deleteSelection: () => void;
   notify: (text: string, kind?: 'info' | 'error') => void;
   clearToast: () => void;
@@ -120,6 +131,9 @@ export const useCanvas = create<CanvasState>((set, get) => ({
   saveState: 'idle',
   saveMessage: '',
   toast: null,
+
+  run: null,
+  runBusy: false,
 
   history: [],
   future: [],
@@ -220,6 +234,16 @@ export const useCanvas = create<CanvasState>((set, get) => ({
     scheduleSave(get);
   },
 
+  // React Flow discovers node sizes through ResizeObserver + requestAnimationFrame. Both are
+  // unavailable in some embedded/headless renderers, which leaves nodes `visibility: hidden`
+  // and makes fitView a no-op. The card measures itself synchronously instead.
+  setNodeSize: (nodeId, width, height) =>
+    set((state) => {
+      const node = state.nodes.find((n) => n.id === nodeId);
+      if (!node || (node.width === width && node.height === height)) return state;
+      return { nodes: state.nodes.map((n) => (n.id === nodeId ? { ...n, width, height } : n)) };
+    }),
+
   onNodesChange: (changes) => {
     const removal = changes.some((c) => c.type === 'remove');
     if (removal) get().beginEdit('remove:nodes');
@@ -308,6 +332,126 @@ export const useCanvas = create<CanvasState>((set, get) => ({
 
   clearToast: () => set({ toast: null }),
 
+  startRun: async (nodeIds) => {
+    if (get().runBusy) return;
+    set({ runBusy: true });
+    try {
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      await get().flushSave();
+
+      // reset runtime visuals so a re-run does not show stale progress
+      set((state) => ({
+        nodes: state.nodes.map((n) => ({
+          ...n,
+          data: { ...n.data, run: undefined, previewUrl: undefined, resultText: undefined },
+        })),
+      }));
+
+      const info = await startCanvasRun(nodeIds);
+      set({
+        run: { id: info.id, status: 'running', total: info.nodeIds.length, failed: 0 },
+        runBusy: false,
+      });
+      openRunStream(get, info.id);
+    } catch (error) {
+      set({ runBusy: false });
+      get().notify(`启动运行失败：${(error as Error).message}`, 'error');
+    }
+  },
+
+  applyRunEvent: (type, payload) => {
+    const nodeId = payload.nodeId;
+    const patchNode = (updater: (data: CanvasNodeData) => CanvasNodeData) =>
+      set((state) => ({
+        nodes: state.nodes.map((n) => (n.id === nodeId ? { ...n, data: updater(n.data) } : n)),
+      }));
+
+    switch (type) {
+      case 'run.started':
+        set((state) => ({
+          run: {
+            id: payload.runId,
+            status: 'running',
+            total: payload.nodeIds?.length ?? state.run?.total ?? 0,
+            failed: 0,
+          },
+        }));
+        break;
+      case 'node.queued':
+        patchNode((data) => ({ ...data, run: { status: 'queued', taskId: String(payload.taskId) } }));
+        break;
+      case 'node.progress':
+        patchNode((data) => ({
+          ...data,
+          run: { status: 'running', taskId: String(payload.taskId), progress: Number(payload.progress ?? 0) },
+        }));
+        break;
+      case 'node.succeeded':
+        patchNode((data) => ({
+          ...data,
+          run: { status: 'succeeded', taskId: String(payload.taskId), assetId: String(payload.assetId) },
+          previewUrl: payload.previewUrl,
+          resultText: payload.text,
+        }));
+        break;
+      case 'node.failed':
+        patchNode((data) => ({
+          ...data,
+          run: {
+            status: 'failed',
+            taskId: String(payload.taskId),
+            reason: String(payload.reason ?? '未知错误'),
+            retryable: Boolean(payload.retryable),
+          },
+        }));
+        break;
+      case 'run.finished':
+        set((state) => ({
+          run: state.run
+            ? {
+                ...state.run,
+                status: payload.status ?? 'succeeded',
+                failed: Number(payload.failed ?? 0),
+                total: Number(payload.total ?? state.run.total),
+              }
+            : null,
+        }));
+        if (runSource) {
+          runSource.close();
+          runSource = null;
+        }
+        if ((payload.failed ?? 0) > 0) get().notify(`运行结束：${payload.failed} 个节点失败`, 'error');
+        else get().notify('运行完成', 'info');
+        break;
+      default:
+        break;
+    }
+  },
+
+  retryOne: async (nodeId) => {
+    const runId = get().run?.id;
+    if (!runId) {
+      get().notify('还没有可重试的运行', 'error');
+      return;
+    }
+    try {
+      await retryNode(runId, nodeId);
+      openRunStream(get, runId);
+    } catch (error) {
+      get().notify(`重试失败：${(error as Error).message}`, 'error');
+    }
+  },
+
+  stopWatching: () => {
+    if (runSource) {
+      runSource.close();
+      runSource = null;
+    }
+  },
+
   flushSave: async () => {
     if (saveTimer) {
       clearTimeout(saveTimer);
@@ -356,6 +500,39 @@ export const useCanvas = create<CanvasState>((set, get) => ({
     }
   },
 }));
+
+let runSource: EventSource | null = null;
+
+function openRunStream(get: () => CanvasState, runId: string): void {
+  if (runSource) runSource.close();
+  const source = new EventSource(runEventsUrl(runId));
+  runSource = source;
+
+  const types: RunEventType[] = [
+    'run.started',
+    'node.queued',
+    'node.progress',
+    'node.succeeded',
+    'node.failed',
+    'run.finished',
+  ];
+
+  for (const type of types) {
+    source.addEventListener(type, (event) => {
+      try {
+        const payload = JSON.parse((event as MessageEvent).data) as RunEventPayload;
+        get().applyRunEvent(type, payload);
+      } catch {
+        // malformed frame — ignore, the stream stays open
+      }
+    });
+  }
+
+  source.onerror = () => {
+    // EventSource reconnects on its own and sends Last-Event-ID; only surface a hint.
+    get().notify('进度连接中断，正在自动重连…', 'error');
+  };
+}
 
 function scheduleSave(get: () => CanvasState): void {
   if (saveTimer) clearTimeout(saveTimer);

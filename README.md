@@ -2,9 +2,12 @@
 
 > 一个以**无限画布**为核心的 AIGC 创作工作台：节点式工作流、端口级类型校验、拓扑执行、SSE 进度回写、Revision 版本快照。
 
-[中文说明](./README.zh-CN.md) · English
 
 ![canvas](docs/screenshots/canvas.png)
+
+点一次运行：文本 → LLM 分镜 → 文生图 → 输出，进度条和产物沿一条 SSE 回写到节点。
+
+![run](docs/screenshots/run-completed.png)
 
 ## 这段是什么
 
@@ -22,7 +25,8 @@ MangaCanvas 是一个「先画图，再执行」的 AI 生产工具。你把文�
 | 撤销 / 重做（命令式历史栈，400ms 合并窗口） | ✅ 已实现 |
 | 自动保存（800ms 防抖）+ revision 乐观锁 + 409 冲突处理 | ✅ 已实现 |
 | 版本快照与回滚（滚动保留 50 个） | ✅ 已实现 |
-| 拓扑执行 + SSE 进度回写 | 🚧 下一阶段（P0-3），`RunState` 契约已预留 |
+| 拓扑执行（Kahn 拓扑序，环直接拒绝）+ mock provider | ✅ 已实现 |
+| 单条 SSE 把进度 / 失败原因 / 产物回写节点 + 单节点重试 | ✅ 已实现（支持 `Last-Event-ID` 续传） |
 | 统一模型网关（多 Provider、限流、成本归集） | 🚧 P1 |
 | MCP：把画布暴露给 AI Agent | 🚧 P1 |
 | 多人协同（Yjs CRDT） | 🚧 P2 |
@@ -78,6 +82,8 @@ scripts/smoke.ts     # 接口回归
 - **运行时状态不进撤销栈**：`run` 状态挂在节点 data 上但不参与历史快照，否则 Ctrl+Z 会把进度条撤回去。
 - **连线校验放两头**：前端即时提示，服务端在写入时再校验一次，防止被绕过写入非法 DAG。
 - **409 当前是 last-write-wins**：本地内容优先，只对齐 revision 后重试一次。真正的合并留给 P2 的 CRDT。
+- **节点尺寸自己测，不等渲染器**：React Flow 靠 `ResizeObserver` + `requestAnimationFrame` 发现节点尺寸，这两个机制在部分嵌入式 / 无头渲染器里不触发，节点会一直停在 `visibility:hidden`，`fitView` 也变成空操作。这里改成节点卡片自己上报 `offsetWidth/offsetHeight` 并写回 `width/height`，再显式触发一次 handle 边界计算，画布不再依赖帧循环。
+- **运行态与文档态分开存**：`run / task / run_event` 三张表独立于 `canvas`，跑完一次不改画布 revision，撤销栈也不会被进度事件污染。
 
 ## License
 

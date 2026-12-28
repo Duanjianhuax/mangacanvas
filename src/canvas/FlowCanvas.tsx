@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -6,6 +6,7 @@ import {
   MiniMap,
   ReactFlow,
   useReactFlow,
+  useStoreApi,
   type NodeTypes,
   type EdgeTypes,
   type NodeMouseHandler,
@@ -26,13 +27,61 @@ export function FlowCanvas({ refitKey }: { refitKey: number }) {
   const connect = useCanvas((s) => s.connect);
   const addNode = useCanvas((s) => s.addNode);
   const renameNode = useCanvas((s) => s.renameNode);
-  const { screenToFlowPosition, fitView } = useReactFlow();
+  const { screenToFlowPosition, setViewport } = useReactFlow();
+  const shellRef = useRef<HTMLDivElement>(null);
+  const store = useStoreApi();
 
-  // panel collapse/expand changes the canvas width — refit so the graph stays readable
+  // panel collapse/expand changes the canvas width, and the graph arrives after the first paint —
+  // refit in both cases so nodes never sit half off-screen.
+  const nodeCount = nodes.length;
+  const sizedCount = nodes.filter((n) => n.width && n.height).length;
+
+  // Fit the graph ourselves: React Flow's fitView needs the container size, which it only learns
+  // through a ResizeObserver + rAF. Both are unavailable in some embedded renderers, so compute
+  // the viewport from what the DOM reports right now and set it directly.
   useEffect(() => {
-    const id = window.setTimeout(() => void fitView({ padding: 0.18 }), 60);
+    if (!nodeCount || sizedCount !== nodeCount) return;
+    const el = shellRef.current;
+    if (!el) return;
+    const width = el.clientWidth;
+    const height = el.clientHeight;
+    if (!width || !height) return;
+
+    const pad = 0.14;
+    const minX = Math.min(...nodes.map((n) => n.position.x));
+    const minY = Math.min(...nodes.map((n) => n.position.y));
+    const maxX = Math.max(...nodes.map((n) => n.position.x + (n.width ?? 0)));
+    const maxY = Math.max(...nodes.map((n) => n.position.y + (n.height ?? 0)));
+    const boxW = Math.max(maxX - minX, 1);
+    const boxH = Math.max(maxY - minY, 1);
+    const availW = width * (1 - 2 * pad);
+    const availH = height * (1 - 2 * pad);
+    // never shrink below this — a graph that technically "fits" at 0.3 zoom is unreadable
+    const zoom = Math.max(0.62, Math.min(1.1, availW / boxW, availH / boxH));
+    const x =
+      boxW * zoom <= availW ? (width - boxW * zoom) / 2 - minX * zoom : width * pad - minX * zoom;
+    const y = (height - boxH * zoom) / 2 - minY * zoom;
+
+    const id = window.setTimeout(() => {
+      void setViewport({ x, y, zoom });
+    }, 40);
     return () => window.clearTimeout(id);
-  }, [refitKey, fitView]);
+  }, [refitKey, nodeCount, sizedCount, nodes, setViewport]);
+
+  // Handle bounds (what the edges are drawn from) are only computed inside React Flow's own
+  // measurement pass. Push them explicitly once the cards have reported their sizes.
+  useEffect(() => {
+    if (!nodeCount || sizedCount !== nodeCount) return;
+    const root = shellRef.current;
+    if (!root) return;
+    const updates = new Map<string, { id: string; nodeElement: HTMLElement; force: boolean }>();
+    for (const node of nodes) {
+      const nodeElement = root.querySelector<HTMLElement>(`.react-flow__node[data-id="${node.id}"]`);
+      if (nodeElement) updates.set(node.id, { id: node.id, nodeElement, force: true });
+    }
+    if (!updates.size) return;
+    store.getState().updateNodeInternals(updates as never);
+  }, [nodeCount, sizedCount, nodes, store]);
 
   const onPaneClick = useCallback(
     (event: React.MouseEvent) => {
@@ -57,6 +106,7 @@ export function FlowCanvas({ refitKey }: { refitKey: number }) {
   );
 
   return (
+    <div ref={shellRef} style={{ width: '100%', height: '100%' }}>
     <ReactFlow
       nodes={nodes}
       edges={edges}
@@ -76,7 +126,6 @@ export function FlowCanvas({ refitKey }: { refitKey: number }) {
       snapGrid={[16, 16]}
       minZoom={0.2}
       maxZoom={2}
-      fitView
       proOptions={{ hideAttribution: true }}
     >
       <svg style={{ position: 'absolute', width: 0, height: 0 }} aria-hidden>
@@ -98,5 +147,6 @@ export function FlowCanvas({ refitKey }: { refitKey: number }) {
       <Controls showInteractive={false} />
       <MiniMap nodeColor={minimapColor} maskColor="rgba(2,6,23,.72)" pannable zoomable />
     </ReactFlow>
+    </div>
   );
 }

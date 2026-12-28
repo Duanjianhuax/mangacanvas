@@ -8,6 +8,9 @@ export function Inspector() {
   const updateParam = useCanvas((s) => s.updateParam);
   const renameNode = useCanvas((s) => s.renameNode);
   const deleteSelection = useCanvas((s) => s.deleteSelection);
+  const startRun = useCanvas((s) => s.startRun);
+  const retryOne = useCanvas((s) => s.retryOne);
+  const run = useCanvas((s) => s.run);
 
   if (!selected) {
     return (
@@ -121,11 +124,46 @@ export function Inspector() {
 
         <div className="mc-field">
           <label>运行</label>
-          <button className="mc-btn" disabled title="P0-3 接入拓扑执行与 SSE 回写">
-            单节点运行（P0-3）
-          </button>
-          <small>执行器与 SSE 在下一阶段接入，接口已按 RunState 约定预留。</small>
+          <div className="mc-row">
+            <button
+              className="mc-btn mc-btn--primary"
+              disabled={run?.status === 'running'}
+              onClick={() => void startRun([selected.id])}
+            >
+              运行此节点
+            </button>
+            {selected.data.run?.status === 'failed' ? (
+              <button
+                className="mc-btn"
+                disabled={!run || selected.data.run.status !== 'failed'}
+                onClick={() => void retryOne(selected.id)}
+              >
+                重试
+              </button>
+            ) : null}
+          </div>
+          <small>
+            单节点运行会校验必填输入；失败原因与进度通过一条 SSE 连接回写到节点。
+          </small>
         </div>
+
+        {selected.data.run ? (
+          <div className="mc-field">
+            <label>运行状态</label>
+            <code>
+              {selected.data.run.status}
+              {selected.data.run.status === 'running' ? ` · ${selected.data.run.progress}%` : ''}
+              {selected.data.run.status === 'failed' ? ` · ${selected.data.run.reason}` : ''}
+            </code>
+          </div>
+        ) : null}
+
+        {selected.data.resultText ? (
+          <div className="mc-field">
+            <label>输出预览</label>
+            <pre className="mc-pre">{String(selected.data.resultText).slice(0, 600)}</pre>
+          </div>
+        ) : null}
       </div>
 
       <footer className="mc-side__foot">
