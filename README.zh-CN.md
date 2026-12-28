@@ -116,6 +116,30 @@ function mockGenerate(node: CanvasNode, upstreamText: string): MockResult
 
 ## 架构
 
+一次运行的完整链路：
+
+```mermaid
+sequenceDiagram
+    participant UI as Canvas UI
+    participant API as Express API (server/)
+    participant DB as node:sqlite
+    participant R as runner.ts
+
+    UI->>API: PUT /api/canvas（带 revision）
+    API->>DB: 乐观锁校验，过期返回 409
+    UI->>API: POST /api/canvas/run
+    API->>DB: Kahn 拓扑排序 → 写 run + task
+    API-->>UI: runId
+    UI->>API: GET /api/runs/:id/events（SSE）
+    loop 按拓扑序逐节点
+        R->>DB: 写 task state / progress
+        R-->>UI: node.progress → node.succeeded
+    end
+    R->>DB: run.finished
+```
+
+代码结构：
+
 ```
 shared/types.ts      # 节点规格、端口、校验、错误码 —— 前后端 + 未来 MCP 的唯一真相源
 server/              # Express + node:sqlite：画布读写、乐观锁、版本快照、服务端校验

@@ -4,6 +4,18 @@
   "private": true,
   "description": "Infinite-canvas node workflow editor for AI manga / short-drama production",
   "license": "MIT",
+  "keywords": [
+    "react-flow",
+    "infinite-canvas",
+    "node-editor",
+    "aigc",
+    "workflow",
+    "sse",
+    "typescript"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Duanjianhuax/mangacanvas.git"

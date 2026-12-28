@@ -115,6 +115,30 @@ Still missing: a unified provider abstraction, multi-vendor routing, rate limiti
 
 ## Architecture
 
+One run, end to end:
+
+```mermaid
+sequenceDiagram
+    participant UI as Canvas UI
+    participant API as Express API (server/)
+    participant DB as node:sqlite
+    participant R as runner.ts
+
+    UI->>API: PUT /api/canvas (with revision)
+    API->>DB: optimistic lock check, 409 if stale
+    UI->>API: POST /api/canvas/run
+    API->>DB: Kahn order → run + task rows
+    API-->>UI: runId
+    UI->>API: GET /api/runs/:id/events (SSE)
+    loop each node in topological order
+        R->>DB: task state / progress
+        R-->>UI: node.progress → node.succeeded
+    end
+    R->>DB: run.finished
+```
+
+Code layout:
+
 ```
 shared/types.ts      # node specs, ports, validation, error codes — single source of truth for web, server and future MCP
 server/              # Express + node:sqlite: canvas read/write, optimistic locking, version snapshots, server-side validation
