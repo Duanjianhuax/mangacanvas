@@ -1,5 +1,7 @@
 # MangaCanvas
 
+[![CI](https://github.com/Duanjianhuax/mangacanvas/actions/workflows/ci.yml/badge.svg)](https://github.com/Duanjianhuax/mangacanvas/actions/workflows/ci.yml)
+
 > 一个以**无限画布**为核心的 AIGC 创作工作台：节点式工作流、端口级类型校验、拓扑执行、SSE 进度回写、Revision 版本快照。
 
 

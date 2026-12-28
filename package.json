@@ -4,6 +4,11 @@
   "private": true,
   "description": "Infinite-canvas node workflow editor for AI manga / short-drama production",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Duanjianhuax/mangacanvas.git"
+  },
+  "homepage": "https://github.com/Duanjianhuax/mangacanvas#readme",
   "type": "module",
   "scripts": {
     "dev": "concurrently -n api,web -c blue,green \"npm:dev:api\" \"npm:dev:web\"",
