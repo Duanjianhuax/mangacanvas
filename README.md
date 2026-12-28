@@ -6,11 +6,10 @@ English | [简体中文](README.zh-CN.md)
 
 > An **infinite-canvas** workbench for AIGC production: node-based workflows, port-level type checking, topological execution, SSE progress write-back, revision snapshots.
 
-![canvas](docs/screenshots/canvas.png)
+![idle canvas → run → every node completed](docs/screenshots/demo.gif)
 
 One click on run: text → LLM storyboard → text-to-image → output. Progress and artifacts are written back onto the nodes over a single SSE stream.
 
-![run](docs/screenshots/run-completed.png)
 
 ## What this is
 

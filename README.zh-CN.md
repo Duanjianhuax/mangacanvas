@@ -7,11 +7,10 @@
 > 一个以**无限画布**为核心的 AIGC 创作工作台：节点式工作流、端口级类型校验、拓扑执行、SSE 进度回写、Revision 版本快照。
 
 
-![canvas](docs/screenshots/canvas.png)
+![空闲画布 → 点运行 → 全部节点完成](docs/screenshots/demo.gif)
 
 点一次运行：文本 → LLM 分镜 → 文生图 → 输出，进度条和产物沿一条 SSE 回写到节点。
 
-![run](docs/screenshots/run-completed.png)
 
 ## 这段是什么
 
