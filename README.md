@@ -21,7 +21,7 @@ MangaCanvas 是一个「先画图，再执行」的 AI 生产工具。你把文�
 
 | 已实现 | 说明 |
 | --- | --- |
-| 无限画布：平移 / 缩放 / 框选 / 多选 / 吸附 / 迷你地图 | React Flow v12 上自封装，非默认组件直接拼 |
+| 无限画布：平移 / 缩放 / 框选 / 多选 / 网格吸附 / 迷你地图 | React Flow v12 上自封装，非默认组件直接拼；这里的吸附指网格对齐（`snapToGrid`），不是拖动时的对齐参考线 |
 | 6 类节点（文本 / LLM / 文生图 / 图生视频 / TTS / 输出）+ 端口类型着色 | 节点规格集中在 `shared/types.ts`，前端 / 服务端 / 未来 MCP 共用 |
 | 连线校验：端口类型不匹配、自连、环 | 前端即时提示 + 服务端写入时再校验一次（`unknown_port` / `cycle_detected`） |
 | 撤销 / 重做 | 命令式历史栈，400ms 合并窗口，上限 100 步 |
@@ -34,14 +34,14 @@ MangaCanvas 是一个「先画图，再执行」的 AI 生产工具。你把文�
 | 还没做（按原计划顺序） | 状态 |
 | --- | --- |
 | 分组（parent node）+ 组内拖动 | 🚧 未开始（P0-2） |
-| 吸附对齐引导线、右键菜单、Inspector 参数联动预览 | 🚧 未开始（P0-2） |
+| 对齐参考线（拖动时出现的吸附引导线）、右键菜单、Inspector 参数联动预览 | 🚧 未开始（P0-2）；上面写的“网格吸附”是另一回事，参考线没做 |
 | 节点虚拟化 / 500 节点性能验收 | 🚧 未开始（P0-2 后半） |
 | 统一模型网关（多 Provider、路由、限流、成本归集） | 🚧 未开始（P1） |
 | 画布结构化 schema + MCP 工具（读 / 批量建 / 改） | 🚧 未开始（P1） |
 | 素材资产：分片上传、对象存储、缩略图与版本 | 🚧 未开始（P1） |
 | 多人协同（Yjs CRDT） | 🚧 未开始（P2） |
 
-> 生成能力当前为 **mock 占位**，不接任何付费视频模型；Provider 接口按 `submit/poll/cancel` 预留，接真实供应商只需换实现。
+> 生成能力当前为 **mock 占位**，不接任何付费模型。这里**没有** provider 抽象层：执行逻辑集中在 `server/runner.ts` 的 `mockGenerate(node, upstreamText)` 一个函数里，换真实模型就是替换这个函数，做法见下方「怎么把 mock 换成真实模型」。
 
 ## 这个仓库当前是什么状态
 
@@ -79,6 +79,24 @@ npm run smoke        # 接口回归（需 api 正在运行）
 ```
 
 `npm run smoke` 现在跑 **13 项**：健康检查、画布读取、过期 revision 被 409 拒绝、正常保存递增版本、非法连线被服务端拒绝、版本快照落库，以及 P0-3 的链路——启动一次运行、等任务收敛到 succeeded、SSE 回放里能读到 `run.started` / `node.succeeded` 且每帧带自增 `id:`。
+
+## 怎么把 mock 换成真实模型
+
+所有节点产出都来自 `server/runner.ts` 的一个函数：
+
+```ts
+function mockGenerate(node: CanvasNode, upstreamText: string): MockResult
+// MockResult = { text?: string; previewUrl?: string }
+```
+
+最小改法：
+
+1. 在函数里按 `node.type` 换成真实调用，返回 `{ text }` 或 `{ previewUrl }`。文本类（LLM 分镜、TTS 文案、输出透传）可以同步返回。
+2. 图像和视频一般是「先提交、再轮询」，这时把这段执行体改成「提交拿 taskId → 轮询状态 → 写回产物」。`task` 表已有 `state / progress` 字段，`run_event` 已有 `node.progress` 事件，不需要改协议。
+3. 密钥只从环境变量读，不要进代码。`.env` 已在 `.gitignore` 里，变量名参考 `.env.example`。
+4. 换完跑 `npm run smoke`。13 项回归断言的是协议行为（事件类型、状态收敛、`Last-Event-ID` 回放），不依赖产出内容，换 provider 不会挂。
+
+还没做的部分：没有统一的 provider 抽象，也没有多供应商路由、限流、成本归集，这些在原计划的 P1 里。
 
 ## 接口一览（当前实现）
 
