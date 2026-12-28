@@ -2,138 +2,137 @@
 
 [![CI](https://github.com/Duanjianhuax/mangacanvas/actions/workflows/ci.yml/badge.svg)](https://github.com/Duanjianhuax/mangacanvas/actions/workflows/ci.yml)
 
-简体中文 | [English](README.en.md)
+English | [简体中文](README.zh-CN.md)
 
-> 一个以**无限画布**为核心的 AIGC 创作工作台：节点式工作流、端口级类型校验、拓扑执行、SSE 进度回写、Revision 版本快照。
-
+> An **infinite-canvas** workbench for AIGC production: node-based workflows, port-level type checking, topological execution, SSE progress write-back, revision snapshots.
 
 ![canvas](docs/screenshots/canvas.png)
 
-点一次运行：文本 → LLM 分镜 → 文生图 → 输出，进度条和产物沿一条 SSE 回写到节点。
+One click on run: text → LLM storyboard → text-to-image → output. Progress and artifacts are written back onto the nodes over a single SSE stream.
 
 ![run](docs/screenshots/run-completed.png)
 
-## 这段是什么
+## What this is
 
-MangaCanvas 是一个「先画图，再执行」的 AI 生产工具。你把文本、LLM、文生图、图生视频、TTS 拖到画布上，用端口连起来，点运行，节点会实时亮起进度条并把产物回写到节点上。
+MangaCanvas is a "draw the graph first, then execute it" tool for AI production. You drag text, LLM, text-to-image, image-to-video and TTS nodes onto the canvas, wire them through typed ports, hit run, and each node lights up with live progress while its artifact is written back.
 
-它不是流程管理后台，**画布本身就是产品**：节点系统、端口类型系统、连线校验、撤销重做、版本快照、画布状态对外暴露，都是自研的一层。
+It is not a workflow admin panel. **The canvas is the product**: the node system, the port type system, edge validation, undo/redo, version snapshots and the canvas state exposed over HTTP are all built here rather than assembled from a ready-made editor.
 
-## 现状（诚实标注）
+## Status (stated honestly)
 
-**做到哪里：P0-1 骨架 + P0-3 运行链路已完成并逐项验证；P0-2 的画布交互增强、P1 的网关 / MCP / 资产、P2 的协同都还没开始。**
+**Where it stands: P0-1 (skeleton) and P0-3 (run pipeline) are done and verified item by item. P0-2 (canvas interaction polish), P1 (model gateway / MCP / assets) and P2 (collaboration) have not started.**
 
-| 已实现 | 说明 |
+| Implemented | Notes |
 | --- | --- |
-| 无限画布：平移 / 缩放 / 框选 / 多选 / 网格吸附 / 迷你地图 | React Flow v12 上自封装，非默认组件直接拼；这里的吸附指网格对齐（`snapToGrid`），不是拖动时的对齐参考线 |
-| 6 类节点（文本 / LLM / 文生图 / 图生视频 / TTS / 输出）+ 端口类型着色 | 节点规格集中在 `shared/types.ts`，前端 / 服务端 / 未来 MCP 共用 |
-| 连线校验：端口类型不匹配、自连、环 | 前端即时提示 + 服务端写入时再校验一次（`unknown_port` / `cycle_detected`） |
-| 撤销 / 重做 | 命令式历史栈，400ms 合并窗口，上限 100 步 |
-| 自动保存 + revision 乐观锁 + 409 对齐重试 | 800ms 防抖，冲突后对齐 revision 重试一次 |
-| 版本快照与回滚 | 滚动保留 50 个 |
-| 拓扑执行 | Kahn 拓扑序，有环直接 400 拒绝；`run / task / run_event` 三表与画布表隔离 |
-| 单条 SSE 回写 | 一条 `GET /runs/:id/events` 推 6 类事件，进度 / 失败原因 / 产物落到节点；支持 `Last-Event-ID` 续传与单节点重试 |
-| mock provider | 6 类节点都有确定性产出（含服务端生成的 SVG 占位图），不接任何付费模型 |
+| Infinite canvas: pan / zoom / box-select / multi-select / grid snapping / minimap | Built on React Flow v12 with our own wrappers, not default components glued together. "Snapping" here means grid alignment (`snapToGrid`), not the alignment guides you get while dragging |
+| 6 node types (text / LLM / text-to-image / image-to-video / TTS / output) with colour-coded ports | Node specs live in `shared/types.ts`, shared by web, server and a future MCP layer |
+| Edge validation: port kind mismatch, self-loop, cycle | Immediate feedback in the UI plus a second check on server write (`unknown_port` / `cycle_detected`) |
+| Undo / redo | Command-style history stack, 400 ms merge window, capped at 100 steps |
+| Autosave + revision optimistic lock + 409 align-and-retry | 800 ms debounce; on conflict, align to the server revision and retry once |
+| Version snapshots and rollback | Rolling window of 50 |
+| Topological execution | Kahn ordering; a cycle is rejected with 400. `run / task / run_event` tables are kept separate from the canvas table |
+| Single SSE write-back | One `GET /runs/:id/events` stream carries 6 event types; progress, failure reason and artifacts land on the nodes. Supports `Last-Event-ID` resume and per-node retry |
+| Mock provider | All 6 node types produce deterministic output (including server-generated SVG placeholders). No paid model is called |
 
-| 还没做（按原计划顺序） | 状态 |
+| Not built yet (in original order) | Status |
 | --- | --- |
-| 分组（parent node）+ 组内拖动 | 🚧 未开始（P0-2） |
-| 对齐参考线（拖动时出现的吸附引导线）、右键菜单、Inspector 参数联动预览 | 🚧 未开始（P0-2）；上面写的“网格吸附”是另一回事，参考线没做 |
-| 节点虚拟化 / 500 节点性能验收 | 🚧 未开始（P0-2 后半） |
-| 统一模型网关（多 Provider、路由、限流、成本归集） | 🚧 未开始（P1） |
-| 画布结构化 schema + MCP 工具（读 / 批量建 / 改） | 🚧 未开始（P1） |
-| 素材资产：分片上传、对象存储、缩略图与版本 | 🚧 未开始（P1） |
-| 多人协同（Yjs CRDT） | 🚧 未开始（P2） |
+| Grouping (parent node) + dragging inside a group | 🚧 Not started (P0-2) |
+| Alignment guides (the snap lines shown while dragging), context menu, live preview in the Inspector | 🚧 Not started (P0-2). The "grid snapping" listed above is a different feature; the guides are not implemented |
+| Node virtualization / 500-node performance sign-off | 🚧 Not started (second half of P0-2) |
+| Unified model gateway (multi-provider, routing, rate limiting, cost attribution) | 🚧 Not started (P1) |
+| Structured canvas schema + MCP tools (read / bulk create / update) | 🚧 Not started (P1) |
+| Asset pipeline: chunked upload, object storage, thumbnails, versions | 🚧 Not started (P1) |
+| Multiplayer editing (Yjs CRDT) | 🚧 Not started (P2) |
 
-> 生成能力当前为 **mock 占位**，不接任何付费模型。这里**没有** provider 抽象层：执行逻辑集中在 `server/runner.ts` 的 `mockGenerate(node, upstreamText)` 一个函数里，换真实模型就是替换这个函数，做法见下方「怎么把 mock 换成真实模型」。
+> Generation is currently a **mock placeholder**; no paid model is wired in. There is **no** provider abstraction layer: execution lives in a single function, `mockGenerate(node, upstreamText)` in `server/runner.ts`. Swapping in a real model means replacing that function — see "Replacing the mock with a real model" below.
 
-## 这个仓库当前是什么状态
+## What state this repository is in
 
-- 可运行、可复现：`npm install` → `npm run dev` 起来就是一屏能连能跑画布；`npm run smoke` 13 项回归全绿。
-- 可讲清楚边界：上面两张表就是"做了什么 / 没做什么"，没有把 P1 的能力写成已完成。
-- **开发暂停在 P0-3 之后**，恢复时的顺序是：P0-2（分组 → 右键菜单 → Inspector 参数联动预览 → 节点虚拟化）→ P1（网关 → MCP → 资产）→ P2（CRDT）。
+- Runs and reproduces: `npm install` then `npm run dev` gives you a canvas you can wire up and execute. `npm run smoke` runs 13 regression checks, all green.
+- States its own boundaries: the two tables above are the "done / not done" list. Nothing from P1 is described as finished.
+- **Development is paused after P0-3.** The resume order is P0-2 (grouping → context menu → live Inspector preview → node virtualization) → P1 (gateway → MCP → assets) → P2 (CRDT).
 
-## 快速开始
+## Quick start
 
-需要 Node.js ≥ 22（使用内置 `node:sqlite`，无需安装数据库）。
+Requires Node.js ≥ 22 (it uses the built-in `node:sqlite`, so no database to install).
 
 ```bash
 npm install
 npm run dev          # api :8787 + web :5173
 ```
 
-打开 http://localhost:5173 —— 首次启动会自动写入一张演示画布（4 节点 3 连线）。
+Open http://localhost:5173. The first start seeds a demo canvas (4 nodes, 3 edges).
 
-快捷键：
+Keyboard shortcuts:
 
-| 操作 | 快捷键 |
+| Action | Shortcut |
 | --- | --- |
-| 撤销 / 重做 | `⌘/Ctrl + Z` / `⇧ + Z` |
-| 立即保存 | `⌘/Ctrl + S` |
-| 删除选中 | `Delete` / `Backspace` |
-| 框选 | 拖拽空白处（按住 `Shift` 追加多选） |
-| 新建文本节点 | 双击空白处 |
+| Undo / redo | `⌘/Ctrl + Z` / `⇧ + Z` |
+| Save now | `⌘/Ctrl + S` |
+| Delete selection | `Delete` / `Backspace` |
+| Box select | Drag on empty canvas (hold `Shift` to add to the selection) |
+| New text node | Double-click empty canvas |
 
-## 验证
+## Verification
 
 ```bash
-npm run typecheck    # 前后端类型检查
-npm run build        # 前端产物
-npm run smoke        # 接口回归（需 api 正在运行）
+npm run typecheck    # type check for web and server
+npm run build        # web bundle
+npm run smoke        # API regression (requires the api to be running)
 ```
 
-`npm run smoke` 现在跑 **13 项**：健康检查、画布读取、过期 revision 被 409 拒绝、正常保存递增版本、非法连线被服务端拒绝、版本快照落库，以及 P0-3 的链路——启动一次运行、等任务收敛到 succeeded、SSE 回放里能读到 `run.started` / `node.succeeded` 且每帧带自增 `id:`。
+`npm run smoke` currently runs **13 checks**: health, canvas read, a stale revision rejected with 409, a normal save bumping the version, an illegal edge rejected server-side, version snapshots persisted — plus the P0-3 path: start a run, wait for tasks to converge to `succeeded`, and confirm the SSE replay contains `run.started` / `node.succeeded` with an auto-incrementing `id:` on every frame.
 
-## 怎么把 mock 换成真实模型
+## Replacing the mock with a real model
 
-所有节点产出都来自 `server/runner.ts` 的一个函数：
+Every node's output comes from one function in `server/runner.ts`:
 
 ```ts
 function mockGenerate(node: CanvasNode, upstreamText: string): MockResult
 // MockResult = { text?: string; previewUrl?: string }
 ```
 
-最小改法：
+The minimal change:
 
-1. 在函数里按 `node.type` 换成真实调用，返回 `{ text }` 或 `{ previewUrl }`。文本类（LLM 分镜、TTS 文案、输出透传）可以同步返回。
-2. 图像和视频一般是「先提交、再轮询」，这时把这段执行体改成「提交拿 taskId → 轮询状态 → 写回产物」。`task` 表已有 `state / progress` 字段，`run_event` 已有 `node.progress` 事件，不需要改协议。
-3. 密钥只从环境变量读，不要进代码。`.env` 已在 `.gitignore` 里，变量名参考 `.env.example`。
-4. 换完跑 `npm run smoke`。13 项回归断言的是协议行为（事件类型、状态收敛、`Last-Event-ID` 回放），不依赖产出内容，换 provider 不会挂。
+1. Switch on `node.type` and call the real service, returning `{ text }` or `{ previewUrl }`. Text outputs (LLM storyboard, TTS copy, output pass-through) can return synchronously.
+2. Image and video are usually submit-then-poll. Rewrite that body as "submit and get a taskId → poll status → write the artifact back". The `task` table already has `state / progress`, and `run_event` already emits `node.progress`, so the protocol does not change.
+3. Read secrets from environment variables only. `.env` is already in `.gitignore`; see `.env.example` for names.
+4. Run `npm run smoke`. The 13 checks assert protocol behaviour (event types, state convergence, `Last-Event-ID` replay) and do not depend on artifact content, so swapping the provider will not break them.
 
-还没做的部分：没有统一的 provider 抽象，也没有多供应商路由、限流、成本归集，这些在原计划的 P1 里。
+Still missing: a unified provider abstraction, multi-vendor routing, rate limiting and cost attribution. Those are part of the original P1 plan.
 
-## 接口一览（当前实现）
+## API surface (current)
 
-| 方法 / 路径 | 作用 |
+| Method / path | Purpose |
 | --- | --- |
-| `GET /api/health` | 存活检查，返回已注册节点类型数 |
-| `GET /api/canvas` · `PUT /api/canvas` | 读画布 / 存画布（带 `revision`，过期返回 409 `revision_conflict`） |
-| `GET /api/canvas/versions` · `POST /api/canvas/versions/:seq/restore` | 版本列表 / 回滚到某个快照 |
-| `POST /api/canvas/run` | 按拓扑序启动一次运行，可带 `nodeIds` 只跑子集；有环返回 400 `cycle_detected` |
-| `GET /api/runs/latest` · `GET /api/runs/:id` | 最近一次运行 / 指定运行详情（含每个节点的 state、progress、error） |
-| `POST /api/runs/:id/retry/:nodeId` | 单节点重试（仅 `retryable` 的失败可重试） |
-| `GET /api/runs/:id/events` | SSE：`run.started` / `node.queued` / `node.progress` / `node.succeeded` / `node.failed` / `run.finished`，支持 `Last-Event-ID` |
+| `GET /api/health` | Liveness check; returns the number of registered node types |
+| `GET /api/canvas` · `PUT /api/canvas` | Read / save the canvas (carries `revision`; a stale one returns 409 `revision_conflict`) |
+| `GET /api/canvas/versions` · `POST /api/canvas/versions/:seq/restore` | List versions / roll back to a snapshot |
+| `POST /api/canvas/run` | Start a run in topological order; accepts `nodeIds` to run a subset. A cycle returns 400 `cycle_detected` |
+| `GET /api/runs/latest` · `GET /api/runs/:id` | Latest run / a specific run (including each node's state, progress, error) |
+| `POST /api/runs/:id/retry/:nodeId` | Retry a single node (only `retryable` failures) |
+| `GET /api/runs/:id/events` | SSE: `run.started` / `node.queued` / `node.progress` / `node.succeeded` / `node.failed` / `run.finished`, with `Last-Event-ID` support |
 
-## 架构
+## Architecture
 
 ```
-shared/types.ts      # 节点规格、端口、校验、错误码 —— 前后端 + 未来 MCP 的唯一真相源
-server/              # Express + node:sqlite：画布读写、乐观锁、版本快照、服务端校验
-src/canvas/          # 画布层：store(历史栈)、节点/边组件、Inspector
-src/App.tsx          # 外壳：工具栏、版本弹层、快捷键
-scripts/smoke.ts     # 接口回归
+shared/types.ts      # node specs, ports, validation, error codes — single source of truth for web, server and future MCP
+server/              # Express + node:sqlite: canvas read/write, optimistic locking, version snapshots, server-side validation
+src/canvas/          # canvas layer: store (history stack), node/edge components, Inspector
+src/App.tsx          # shell: toolbar, version dialog, shortcuts
+scripts/smoke.ts     # API regression
 ```
 
-数据模型演进路线：`node:sqlite` → PostgreSQL（Repository 层已隔离，迁移只改 `server/db.ts`）。
+Data model roadmap: `node:sqlite` → PostgreSQL (the repository layer is already isolated; a migration only touches `server/db.ts`).
 
-## 设计取舍
+## Design trade-offs
 
-- **为什么用 React Flow 做 DOM 节点而不是自研 canvas**：DOM 节点白拿文本编辑、图片解码缓存、无障碍；canvas 只在"海量缩略图池"里更划算。混合而非二选一。
-- **运行时状态不进撤销栈**：`run` 状态挂在节点 data 上但不参与历史快照，否则 Ctrl+Z 会把进度条撤回去。
-- **连线校验放两头**：前端即时提示，服务端在写入时再校验一次，防止被绕过写入非法 DAG。
-- **409 当前是 last-write-wins**：本地内容优先，只对齐 revision 后重试一次。真正的合并留给 P2 的 CRDT。
-- **节点尺寸自己测，不等渲染器**：React Flow 靠 `ResizeObserver` + `requestAnimationFrame` 发现节点尺寸，这两个机制在部分嵌入式 / 无头渲染器里不触发，节点会一直停在 `visibility:hidden`，`fitView` 也变成空操作。这里改成节点卡片自己上报 `offsetWidth/offsetHeight` 并写回 `width/height`，再显式触发一次 handle 边界计算，画布不再依赖帧循环。
-- **运行态与文档态分开存**：`run / task / run_event` 三张表独立于 `canvas`，跑完一次不改画布 revision，撤销栈也不会被进度事件污染。
+- **Why React Flow with DOM nodes instead of a custom canvas**: DOM nodes get text editing, image decode caching and accessibility for free; a raw canvas only wins in "huge thumbnail pools". Mixed approach, not either/or.
+- **Runtime state stays out of the undo stack**: `run` state hangs off node data but is not part of history snapshots, otherwise Ctrl+Z would rewind a progress bar.
+- **Edge validation on both ends**: the UI gives instant feedback, the server validates again on write so an invalid DAG cannot be persisted by bypassing the UI.
+- **409 is last-write-wins for now**: local content wins, we align to the server revision and retry once. Real merging is left to the P2 CRDT work.
+- **Nodes measure themselves instead of waiting for the renderer**: React Flow discovers node size through `ResizeObserver` + `requestAnimationFrame`. In some embedded or headless renderers neither fires, so nodes stay at `visibility:hidden` and `fitView` becomes a no-op. Here each node card reports its own `offsetWidth/offsetHeight` back into `width/height`, and handle bounds are recomputed explicitly, so the canvas no longer depends on a frame loop.
+- **Runtime state and document state are stored separately**: `run / task / run_event` are independent of `canvas`; finishing a run does not bump the canvas revision, and progress events never pollute the undo stack.
 
 ## License
 
