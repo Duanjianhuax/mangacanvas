@@ -1,6 +1,11 @@
 # MangaCanvas
 
 [![CI](https://github.com/Duanjianhuax/mangacanvas/actions/workflows/ci.yml/badge.svg)](https://github.com/Duanjianhuax/mangacanvas/actions/workflows/ci.yml)
+![React](https://img.shields.io/badge/React-18-61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6)
+![React Flow](https://img.shields.io/badge/React_Flow-12-FF0072)
+![Node](https://img.shields.io/badge/Node.js-%E2%89%A522-339933)
+![License](https://img.shields.io/badge/License-MIT-yellow)
 
 [English](README.md) | 简体中文
 
@@ -112,6 +117,24 @@ function mockGenerate(node: CanvasNode, upstreamText: string): MockResult
 | `GET /api/runs/latest` · `GET /api/runs/:id` | 最近一次运行 / 指定运行详情（含每个节点的 state、progress、error） |
 | `POST /api/runs/:id/retry/:nodeId` | 单节点重试（仅 `retryable` 的失败可重试） |
 | `GET /api/runs/:id/events` | SSE：`run.started` / `node.queued` / `node.progress` / `node.succeeded` / `node.failed` / `run.finished`，支持 `Last-Event-ID` |
+
+## 技术栈
+
+| 层 | 选型 | 版本 | 在这里干什么 |
+| --- | --- | --- | --- |
+| UI | React | 18.3 | 画布外壳、节点卡片、Inspector |
+| 语言 | TypeScript | 5.6（`strict`） | 两套 tsconfig：web 带 DOM lib、server 不带，分别类型检查 |
+| 画布引擎 | React Flow（`@xyflow/react`） | 12.3 | 平移 / 缩放 / 框选、handle、连线；在它之上自封装，不是默认组件直接拼 |
+| 状态 | Zustand + Immer | 4.5 / 10 | 画布 store 与命令式撤销重做历史栈 |
+| 构建 | Vite + `@vitejs/plugin-react` | 5.4 / 4.3 | 开发服务与生产产物 |
+| 运行时 | Node.js | ≥22 | 要用内置的 `node:sqlite` |
+| HTTP | Express + cors | 4.21 | 画布读写、运行编排、SSE 端点 |
+| 存储 | `node:sqlite`（Node 内置） | — | 运行时表 + 画布表 + 版本表；手写预编译语句，没有 ORM |
+| 实时 | SSE（`text/event-stream`） | — | 一次运行一条流，支持 `Last-Event-ID` 续传 |
+| 开发工具 | tsx、concurrently、cross-env | 4.19 / 9.1 / 7.0 | 直接在 Node 上跑 TS、前后端一起起 |
+| CI | GitHub Actions | — | `typecheck`（两套 tsconfig）→ `build` → 13 项 `smoke` |
+
+**没有用**的：数据库服务、ORM、状态机库、WebSocket。每一个的理由都在下面的设计取舍里。
 
 ## 架构
 

@@ -1,6 +1,11 @@
 # MangaCanvas
 
 [![CI](https://github.com/Duanjianhuax/mangacanvas/actions/workflows/ci.yml/badge.svg)](https://github.com/Duanjianhuax/mangacanvas/actions/workflows/ci.yml)
+![React](https://img.shields.io/badge/React-18-61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6)
+![React Flow](https://img.shields.io/badge/React_Flow-12-FF0072)
+![Node](https://img.shields.io/badge/Node.js-%E2%89%A522-339933)
+![License](https://img.shields.io/badge/License-MIT-yellow)
 
 English | [简体中文](README.zh-CN.md)
 
@@ -111,6 +116,24 @@ Still missing: a unified provider abstraction, multi-vendor routing, rate limiti
 | `GET /api/runs/latest` · `GET /api/runs/:id` | Latest run / a specific run (including each node's state, progress, error) |
 | `POST /api/runs/:id/retry/:nodeId` | Retry a single node (only `retryable` failures) |
 | `GET /api/runs/:id/events` | SSE: `run.started` / `node.queued` / `node.progress` / `node.succeeded` / `node.failed` / `run.finished`, with `Last-Event-ID` support |
+
+## Tech stack
+
+| Layer | Choice | Version | What it does here |
+| --- | --- | --- | --- |
+| UI | React | 18.3 | Canvas shell, node cards, Inspector |
+| Language | TypeScript | 5.6 (`strict`) | Two tsconfigs — web with DOM libs, server without — type-checked separately |
+| Canvas engine | React Flow (`@xyflow/react`) | 12.3 | Pan / zoom / box-select, handles, edges; wrapped rather than assembled from default components |
+| State | Zustand + Immer | 4.5 / 10 | Canvas store and the command-style undo / redo history stack |
+| Build | Vite + `@vitejs/plugin-react` | 5.4 / 4.3 | Dev server and production bundle |
+| Runtime | Node.js | ≥22 | Required for the built-in `node:sqlite` |
+| HTTP | Express + cors | 4.21 | Canvas read/write, run orchestration, the SSE endpoint |
+| Storage | `node:sqlite` (Node built-in) | — | Runtime tables plus canvas and version tables; hand-written prepared statements, no ORM |
+| Realtime | SSE (`text/event-stream`) | — | One stream per run, with `Last-Event-ID` resume |
+| Dev tooling | tsx, concurrently, cross-env | 4.19 / 9.1 / 7.0 | Run TypeScript directly on Node, start api and web together |
+| CI | GitHub Actions | — | `typecheck` (both tsconfigs) → `build` → 13-check `smoke` |
+
+Deliberately absent: a database server, an ORM, a state machine library, WebSocket. Each has a reason in the design trade-offs below.
 
 ## Architecture
 
